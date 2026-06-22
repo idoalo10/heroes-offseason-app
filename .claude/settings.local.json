@@ -1,0 +1,12 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm create *)",
+      "Bash(cd /tmp && npm create vite@latest offseason-app -- --template react-ts 2>&1 && echo \"DONE\")",
+      "Bash(npm install *)",
+      "Bash(npx tsc *)",
+      "Bash(npm run *)",
+      "Bash(cp \"/Users/idoalony/Desktop/pios/Heroes/Logo/logo-no-bg.svg\" /Users/idoalony/Desktop/offseason-app/public/logo.svg)"
+    ]
+  }
+}
