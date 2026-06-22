@@ -96,19 +96,31 @@ function PositionMultiSelect({ value, onChange }: { value: string[]; onChange: (
 function OverviewTab() {
   const [players, setPlayers] = useState<Player[]>([])
   const [checkins, setCheckins] = useState<Checkin[]>([])
+  const [exercises, setExercises] = useState<Exercise[]>([])
   const [loading, setLoading] = useState(true)
   const [selectedPhoto, setSelectedPhoto] = useState<string | null>(null)
+  const [detail, setDetail] = useState<{ player: Player; date: string } | null>(null)
 
-  useEffect(() => {
-    Promise.all([
+  function load() {
+    return Promise.all([
       supabase.from('players').select('*').order('name'),
       supabase.from('checkins').select('*').order('date', { ascending: false }),
-    ]).then(([p, c]) => {
+      supabase.from('exercises').select('*'),
+    ]).then(([p, c, e]) => {
       setPlayers(p.data ?? [])
       setCheckins(c.data ?? [])
+      setExercises(e.data ?? [])
       setLoading(false)
     })
-  }, [])
+  }
+
+  useEffect(() => { load() }, [])
+
+  async function resetAllCheckins() {
+    if (!confirm('Delete ALL check-ins from all players? This cannot be undone.')) return
+    await supabase.from('checkins').delete().neq('id', '00000000-0000-0000-0000-000000000000')
+    setCheckins([])
+  }
 
   if (loading) return <div className="text-center text-[#b0babd] py-12">Loading...</div>
 
@@ -121,39 +133,60 @@ function OverviewTab() {
 
   const photos = checkins.filter(c => c.photo_url)
 
+  // Detail modal data
+  const detailCheckins = detail
+    ? checkins.filter(c => c.player_id === detail.player.id && c.date === detail.date)
+    : []
+  const exerciseMap = new Map(exercises.map(e => [e.id, e]))
+
   return (
     <div className="flex flex-col gap-6">
+      {/* Reset button */}
+      <div className="flex justify-end">
+        <button onClick={resetAllCheckins}
+          className="text-xs text-red-400 border border-red-900/30 px-3 py-1.5 rounded-lg">
+          🗑 Reset all check-ins
+        </button>
+      </div>
+
       <section>
         <h2 className="text-sm font-semibold text-[#b0babd] mb-3">Player Activity</h2>
-        <div className="overflow-x-auto">
-          <table className="text-xs w-full">
-            <thead>
-              <tr>
-                <th className="text-left text-[#5a6578] pb-2 pr-3 whitespace-nowrap">Player</th>
-                {dates.map(d => (
-                  <th key={d} className="text-[#5a6578] pb-2 px-1 whitespace-nowrap font-normal">{d.slice(5)}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {players.map(player => (
-                <tr key={player.id}>
-                  <td className="pr-3 py-1.5 text-white whitespace-nowrap">{player.name}</td>
-                  {dates.map(date => {
-                    const { done, total } = getCompletion(player.id, date)
-                    return (
-                      <td key={date} className="px-1 py-1.5 text-center">
-                        {total === 0 ? <span className="text-[#2d3748]">–</span>
-                          : done === total ? <span className="text-[#307ebf]">✓</span>
-                          : <span className="text-yellow-500">{done}/{total}</span>}
-                      </td>
-                    )
-                  })}
+        {dates.length === 0 ? (
+          <p className="text-[#5a6578] text-sm">No workouts logged yet.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="text-xs w-full">
+              <thead>
+                <tr>
+                  <th className="text-left text-[#5a6578] pb-2 pr-3 whitespace-nowrap">Player</th>
+                  {dates.map(d => (
+                    <th key={d} className="text-[#5a6578] pb-2 px-1 whitespace-nowrap font-normal">{d.slice(5)}</th>
+                  ))}
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {players.map(player => (
+                  <tr key={player.id}>
+                    <td className="pr-3 py-1.5 text-white whitespace-nowrap">{player.name}</td>
+                    {dates.map(date => {
+                      const { done, total } = getCompletion(player.id, date)
+                      return (
+                        <td key={date} className="px-1 py-1.5 text-center">
+                          {total === 0
+                            ? <span className="text-[#2d3748]">–</span>
+                            : <button onClick={() => setDetail({ player, date })}
+                                className={`font-semibold underline decoration-dotted ${done === total ? 'text-[#307ebf]' : 'text-yellow-500'}`}>
+                                {done === total ? '✓' : `${done}/${total}`}
+                              </button>}
+                        </td>
+                      )
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </section>
 
       {photos.length > 0 && (
@@ -164,7 +197,7 @@ function OverviewTab() {
               const isVid = c.photo_url && (c.photo_url.includes('.mp4') || c.photo_url.includes('.mov') || c.photo_url.includes('.webm'))
               return (
                 <button key={c.id} onClick={() => setSelectedPhoto(c.photo_url!)}
-                  className="aspect-square rounded-xl overflow-hidden bg-[#252d3d] relative">
+                  className="aspect-square rounded-xl overflow-hidden bg-[#252d3d]">
                   {isVid
                     ? <div className="w-full h-full flex items-center justify-center text-2xl">🎥</div>
                     : <img src={c.photo_url!} alt="Proof" className="w-full h-full object-cover" />}
@@ -173,6 +206,45 @@ function OverviewTab() {
             })}
           </div>
         </section>
+      )}
+
+      {/* Workout detail modal */}
+      {detail && (
+        <div className="fixed inset-0 bg-black/80 flex items-end justify-center z-50 p-4" onClick={() => setDetail(null)}>
+          <div className="bg-[#252d3d] rounded-2xl w-full max-w-lg p-5 mb-4" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-between mb-4">
+              <div>
+                <div className="text-white font-bold">{detail.player.name}</div>
+                <div className="text-[#b0babd] text-xs">{detail.date}</div>
+              </div>
+              <button onClick={() => setDetail(null)} className="text-[#5a6578] text-lg">✕</button>
+            </div>
+            <div className="flex flex-col gap-2">
+              {detailCheckins.map(ci => {
+                const ex = exerciseMap.get(ci.exercise_id)
+                const isVid = ci.photo_url && (ci.photo_url.includes('.mp4') || ci.photo_url.includes('.mov') || ci.photo_url.includes('.webm'))
+                return (
+                  <div key={ci.id} className="flex items-center justify-between bg-[#1f2533] rounded-xl px-3 py-2.5">
+                    <div className="flex items-center gap-2">
+                      <span className={`w-5 h-5 rounded-full flex items-center justify-center text-xs flex-shrink-0 ${ci.done ? 'bg-[#307ebf] text-white' : 'border border-[#3d4a5c] text-transparent'}`}>✓</span>
+                      <div>
+                        <div className="text-white text-sm">{ex?.name ?? 'Unknown'}</div>
+                        {ex && <div className="text-[#5a6578] text-xs">{ex.sets} × {ex.reps}</div>}
+                      </div>
+                    </div>
+                    {ci.photo_url && (
+                      <button onClick={() => setSelectedPhoto(ci.photo_url!)}>
+                        {isVid
+                          ? <span className="text-lg">🎥</span>
+                          : <img src={ci.photo_url} alt="proof" className="w-10 h-10 rounded-lg object-cover" />}
+                      </button>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        </div>
       )}
 
       {selectedPhoto && (
