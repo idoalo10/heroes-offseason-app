@@ -118,13 +118,16 @@ function OverviewTab() {
 
   async function resetAllCheckins() {
     if (!confirm('Delete ALL check-ins from all players? This cannot be undone.')) return
-    await supabase.from('checkins').delete().neq('id', '00000000-0000-0000-0000-000000000000')
+    const { error } = await supabase.from('checkins').delete().gte('date', '2000-01-01')
+    if (error) { alert('Error: ' + error.message); return }
     setCheckins([])
   }
 
   if (loading) return <div className="text-center text-[#b0babd] py-12">Loading...</div>
 
   const dates = [...new Set(checkins.map(c => c.date))].slice(0, 14)
+  const activePlayerIds = new Set(checkins.map(c => c.player_id))
+  const activePlayers = players.filter(p => activePlayerIds.has(p.id))
 
   function getCompletion(playerId: string, date: string) {
     const day = checkins.filter(c => c.player_id === playerId && c.date === date)
@@ -165,7 +168,7 @@ function OverviewTab() {
                 </tr>
               </thead>
               <tbody>
-                {players.map(player => (
+                {activePlayers.map(player => (
                   <tr key={player.id}>
                     <td className="pr-3 py-1.5 text-white whitespace-nowrap">{player.name}</td>
                     {dates.map(date => {
